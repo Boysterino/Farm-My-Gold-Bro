@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches the .toc version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          toc=$(sed -n 's/^## Version: *//p' GoldFarmTracker/GoldFarmTracker.toc | tr -d '\r')
+          if [ "$tag" != "$toc" ]; then
+            echo "::error::Tag v$tag does not match ## Version: $toc in GoldFarmTracker.toc"
+            exit 1
+          fi
+
+      - name: Build zip
+        run: |
+          zip -r "GoldFarmTracker-${GITHUB_REF_NAME}.zip" GoldFarmTracker \
+            -x '*/.*'
+          unzip -l "GoldFarmTracker-${GITHUB_REF_NAME}.zip"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "GoldFarmTracker-${GITHUB_REF_NAME}.zip" \
+            --title "GoldFarmTracker $GITHUB_REF_NAME" --generate-notes
