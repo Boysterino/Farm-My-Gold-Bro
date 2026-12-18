@@ -32,7 +32,9 @@ og oppdater den når en beslutning tas.
   `SlashCmdList.GOLDFARMTRACKER` og frame-navn (`GoldFarmTrackerFrame`, `GoldFarmTrackerHistory`).
   Nye globaler må legges inn i `.luacheckrc` med begrunnelse.
 - 4 mellomrom innrykk, maks 140 tegn per linje.
-- Kommentarer og brukervendt tekst (chat, UI) skrives på **norsk**.
+- Kommentarer skrives på norsk eller engelsk. **Brukervendt tekst (chat, UI) er engelsk i kjernen** og går
+  gjennom en lokaliseringstabell (`L["..."]`) med oversettelser for de store WoW-språkene (se DESIGN.md).
+  Ny tekst legges alltid inn på engelsk først.
 - Logikk (tracking, prising, bag-telling) skal ikke kalle UI direkte, så den kan testes uten spillet.
 - Ikke endre formatet på `GoldFarmTrackerDB` uten migrering – brukerens historikk må overleve.
 

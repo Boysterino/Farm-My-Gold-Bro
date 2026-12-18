@@ -87,6 +87,9 @@ GoldFarmTrackerDB = {
 - Delte stats med en venn via addon-meldinger.
 
 ## Beslutningslogg
+- **2026-12-18** – Språk: engelsk er kjernespråket i addonen, med lokalisering for de største WoW-språkene
+  (`GetLocale()`: deDE, frFR, esES/esMX, ruRU, ptBR, zhCN, zhTW, koKR, itIT). Norsk finnes ikke som WoW-klientspråk.
+  Gjøres sammen med refaktoreringen (egen `Locales/`-mappe). Erstatter regelen om norsk UI-tekst.
 - **2026-12-18** – Auctionator brukes bare via `Auctionator.API.v1`, med `pcall` og eksistenssjekk.
   Vi kopierer ingen kode fra Auctionator (forfatterne ber om det i sin AGENTS.md).
 - **2026-12-18** – Verktøy: luacheck + busted (Lua 5.1), CI på GitHub Actions, release-zip ved tag `v*`
