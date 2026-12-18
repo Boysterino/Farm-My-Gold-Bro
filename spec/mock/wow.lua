@@ -10,7 +10,7 @@ local Mock = {}
 Mock.__index = Mock
 
 local ADDON = "GoldFarmTracker"
-local ADDON_FILE = "GoldFarmTracker/GoldFarmTracker.lua"
+local TOC = "GoldFarmTracker/GoldFarmTracker.toc"
 
 -- Frame-mock: alle ukjente metoder er no-op som returnerer 0.
 local function newFrame(mock)
@@ -128,6 +128,8 @@ function Mock:installGlobals()
     end
     _G.BreakUpLargeNumbers = function(n) return tostring(n) end
     _G.CreateFrame = function() return newFrame(m) end
+    _G.GameTooltip = newFrame(m)
+    _G.GetLocale = function() return m.locale or "enUS" end
     _G.GetMoney = function() return m.money end
     _G.issecretvalue = function(v) return m.secret ~= nil and m.secret[v] == true end
     _G.UnitLevel = function() return m.level end
@@ -161,6 +163,7 @@ function Mock:installGlobals()
     if m.ah then
         local function byID(_, id) return m.ah[id] end
         _G.Auctionator = { API = { v1 = {
+            RegisterForDBUpdate = function(_, cb) m.dbUpdateCallback = cb end,
             GetAuctionPriceByItemID = byID,
             GetAuctionPriceByItemLink = function(caller, link)
                 return byID(caller, tonumber(link:match("item:(%d+)")))
@@ -176,8 +179,15 @@ end
 function Mock:load()
     self.frames, self.tickers = {}, {}
     self:installGlobals()
-    local chunk = assert(loadfile(ADDON_FILE))
-    chunk(ADDON, {})
+    local ns = {}
+    for line in io.lines(TOC) do
+        line = line:gsub("\r", "")
+        if line ~= "" and not line:match("^##") then
+            local path = "GoldFarmTracker/" .. line:gsub("\\", "/")
+            assert(loadfile(path))(ADDON, ns)
+        end
+    end
+    self.ns = ns
     self:fire("ADDON_LOADED", ADDON)
 end
 
