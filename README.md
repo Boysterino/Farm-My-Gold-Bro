@@ -9,7 +9,15 @@ WoW: Forever-addon (Interface 16001) som tracker gold farming i dungeons.
 - **Auctionator:** er Auctionator installert, verdsettes loot til AH-pris minus 5 % (minst vendorpris). Soulbound items får vendorpris. Uten Auctionator brukes vendorpris.
 
 ## Installering
-Kopier mappen `GoldFarmTracker` til `World of Warcraft\_forever_\Interface\AddOns\`.
+**Vanlig:** last ned `GoldFarmTracker-vX.Y.zip` fra [Releases](../../releases) og pakk den ut i
+`World of Warcraft\_forever_\Interface\AddOns\`.
+
+**For utvikling (Windows):** kjør fra repoet
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+Det lager en lenke (junction) fra AddOns-mappa til `GoldFarmTracker/` i repoet, så endringer bare krever `/reload`.
+Bruk `-WowPath "D:\..."` hvis WoW ligger et annet sted, og `-Uninstall` for å fjerne lenken.
 
 ## Kommandoer
 | Kommando | |
@@ -26,3 +34,8 @@ Kopier mappen `GoldFarmTracker` til `World of Warcraft\_forever_\Interface\AddOn
 | `/gft slett ja` | slett all historikk |
 
 Høyreklikk vinduet for historikk, dra for å flytte.
+
+## Utvikling
+- `luacheck .` og `busted` må være grønne før hver commit (CI kjører det samme).
+- Regler for koden står i [CLAUDE.md](CLAUDE.md), design og beslutninger i [DESIGN.md](DESIGN.md).
+- Release: øk `## Version:` i `.toc`, push en tag `vX.Y` med samme versjon, så lager GitHub Actions zip-en.
