@@ -49,6 +49,21 @@ local function fmtTime(sec)
     return format("%d:%02d", m, s)
 end
 
+-- GetMoney regnes ikke som secret på Forever, men er den det likevel,
+-- slutter vi å oppdatere gull i stedet for å krasje.
+local secretWarned = false
+local function getMoney()
+    local m = GetMoney()
+    if issecretvalue and issecretvalue(m) then
+        if not secretWarned then
+            secretWarned = true
+            print(PREFIX .. "|cffff4040GetMoney() er en secret value her - gull trackes ikke.|r")
+        end
+        return nil
+    end
+    return m
+end
+
 local function perMin(total, dur) return total / max(dur or 0, 1) * 60 end
 local function perHour(total, dur) return total / max(dur or 0, 1) * 3600 end
 
@@ -67,7 +82,7 @@ local function ahPrice(link, itemID)
     local api = auctionatorAPI()
     if not api then return nil end
     local ok, p
-    if api.GetAuctionPriceByItemLink then
+    if link and api.GetAuctionPriceByItemLink then
         ok, p = pcall(api.GetAuctionPriceByItemLink, ADDON, link)
         if ok and p then return p end
     end
@@ -79,34 +94,74 @@ local function ahPrice(link, itemID)
 end
 
 ------------------------------------------------------------------------
--- Loot-verdi: teller items i bagene (per item-link, så gear med ulike
--- suffixes skilles) og regner endring * pris. Selger du til vendor/AH
--- inne i instancen går items ned og gull opp, så det blir ikke dobbelt.
+-- Loot-verdi: teller items i bagene og det du har på deg, og regner
+-- endring * pris. Selger du til vendor/AH inne i instancen går items ned
+-- og gull opp, så det blir ikke dobbelt. Tar du på deg et item du lootet,
+-- flytter det bare fra bag til utstyr og gir 0 i endring.
+--
+-- Nøkkel = item-strengen ("item:id:enchant:...") uten linkLevel og
+-- specializationID, så spec-bytte eller level ikke endrer nøkkelen.
+-- Gear med ulike suffixes/enchants får fortsatt ulike nøkler.
+--
+-- Bundet/ubundet huskes fra første gang et item ble sett i runen/økten
+-- (t.bound[key]), så en BoE du tar på deg beholder AH-prisen.
 ------------------------------------------------------------------------
-local BOUND = "#b"
+local LEGACY_BOUND = "#b" -- v2.0 la dette på slutten av nøkkelen
+local FIELD_LINKLEVEL, FIELD_SPEC = 9, 10
+local linkFor = {} -- nøkkel -> siste hyperlink vi så (for Auctionator)
 
-local function itemCounts()
-    local t = {}
+local function itemKey(link)
+    local s = link:match("item:[%-%d:]*")
+    if not s then return link end
+    local f = {}
+    for v in (s:sub(6) .. ":"):gmatch("([^:]*):") do f[#f + 1] = v end
+    if #f >= FIELD_LINKLEVEL then f[FIELD_LINKLEVEL] = "" end
+    if #f >= FIELD_SPEC then f[FIELD_SPEC] = "" end
+    return "item:" .. table.concat(f, ":")
+end
+
+local function addItem(t, bound, link, n, isBound)
+    local key = itemKey(link)
+    linkFor[key] = link
+    t[key] = (t[key] or 0) + n
+    -- Ett ubundet eksemplar er nok til at nøkkelen regnes som omsettelig.
+    if bound[key] == nil or not isBound then bound[key] = isBound and true or false end
+end
+
+-- Returnerer counts { [key] = antall } og bound { [key] = true/false }.
+-- bagsOnly = true: bare innholdet i bagene (brukes ved migrering).
+local function itemCounts(bagsOnly)
+    local t, bound = {}, {}
     local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
     for bag = 0, lastBag do
         for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.hyperlink then
-                local key = info.hyperlink .. (info.isBound and BOUND or "")
-                t[key] = (t[key] or 0) + (info.stackCount or 1)
+                addItem(t, bound, info.hyperlink, info.stackCount or 1, info.isBound)
             end
         end
+        -- Selve bagen (bag 0 er ryggsekken og har ingen slot).
+        if not bagsOnly and bag > 0 and C_Container.ContainerIDToInventoryID then
+            local link = GetInventoryItemLink("player", C_Container.ContainerIDToInventoryID(bag))
+            if link then addItem(t, bound, link, 1, true) end
+        end
     end
-    return t
+    if not bagsOnly then
+        for slot = (INVSLOT_FIRST_EQUIPPED or 1), (INVSLOT_LAST_EQUIPPED or 19) do
+            local link = GetInventoryItemLink("player", slot)
+            if link then addItem(t, bound, link, 1, true) end
+        end
+    end
+    return t, bound
 end
 
-local function price(key)
-    local p = priceCache[key]
+local function price(key, bound)
+    local ck = bound and (key .. LEGACY_BOUND) or key
+    local p = priceCache[ck]
     if p then return p end
-    local bound = key:sub(-#BOUND) == BOUND
-    local link = bound and key:sub(1, -#BOUND - 1) or key
-    local itemID = tonumber(link:match("item:(%d+)"))
-    local vendor = select(11, C_Item.GetItemInfo(link))
+    local itemID = tonumber(key:match("item:(%d+)"))
+    local link = linkFor[key] or select(2, C_Item.GetItemInfo(key))
+    local vendor = select(11, C_Item.GetItemInfo(link or key))
     local ah = (not bound and ahActive()) and ahPrice(link, itemID) or nil
     if ah then ah = floor(ah * DB.settings.ahCut) end
 
@@ -115,22 +170,46 @@ local function price(key)
         return ah -- ikke cache før item-info er lastet
     end
     p = max(vendor, ah or 0)
-    priceCache[key] = p
+    priceCache[ck] = p
     return p
 end
 
-local function itemDelta(base)
-    local counts, v = itemCounts(), 0
+-- Gjør om base fra v2.0 (full hyperlink + "#b", uten utstyr) til nye nøkler.
+-- Utstyret du har på deg nå legges til i base, så det ikke telles som loot.
+local function migrateTracked(t)
+    if not t or t.bound then return end
+    local base, bound = {}, {}
+    for oldKey, n in pairs(t.base or {}) do
+        local isBound = oldKey:sub(-#LEGACY_BOUND) == LEGACY_BOUND
+        local link = isBound and oldKey:sub(1, -#LEGACY_BOUND - 1) or oldKey
+        addItem(base, bound, link, n, isBound)
+    end
+    local all, allBound = itemCounts()
+    local bags = itemCounts(true)
+    for key, n in pairs(all) do
+        local equipped = n - (bags[key] or 0)
+        if equipped > 0 then
+            base[key] = (base[key] or 0) + equipped
+            if bound[key] == nil then bound[key] = allBound[key] end
+        end
+    end
+    t.base, t.bound = base, bound
+end
+
+local function itemDelta(t)
+    local counts, nowBound = itemCounts()
+    local base, bound, v = t.base, t.bound, 0
     for key, n in pairs(counts) do
+        if bound[key] == nil then bound[key] = nowBound[key] end
         local d = n - (base[key] or 0)
         if d ~= 0 then
-            local p = price(key)
+            local p = price(key, bound[key])
             if p then v = v + d * p end
         end
     end
     for key, n in pairs(base) do
         if not counts[key] then
-            local p = price(key)
+            local p = price(key, bound[key])
             if p then v = v - n * p end
         end
     end
@@ -174,8 +253,9 @@ local function refresh(force)
     local dirty = force or itemsDirty
     for _, t in ipairs({ cur or false, sess or false }) do
         if t then
-            t.gold = GetMoney() - t.startMoney
-            if dirty then t.items = itemDelta(t.base) end
+            local m = getMoney()
+            if m then t.gold = m - t.startMoney end
+            if dirty then t.items = itemDelta(t) end
             t.lastSeen = now()
         end
     end
@@ -191,10 +271,11 @@ end
 local function startSession(name, diff, key)
     DB.session = {
         key = key, name = name, diff = diff,
-        startTime = now(), startMoney = GetMoney(), base = itemCounts(),
+        startTime = now(), startMoney = getMoney() or 0,
         gold = 0, items = 0, runs = 0, lastSeen = now(),
     }
     sess = DB.session
+    sess.base, sess.bound = itemCounts()
     print(PREFIX .. format("|cff80c0ffNy økt i %s (%s).|r", name, diff))
 end
 
@@ -234,10 +315,11 @@ local function startRun(name, diff, key)
     wipe(priceCache) -- plukk opp nye AH-priser
     DB.current = {
         key = key, name = name, diff = diff,
-        startTime = now(), startMoney = GetMoney(), base = itemCounts(),
+        startTime = now(), startMoney = getMoney() or 0,
         gold = 0, items = 0, lastSeen = now(),
     }
     cur = DB.current
+    cur.base, cur.bound = itemCounts()
     print(PREFIX .. format("Run %d startet: |cffffffff%s|r (%s)", sess.runs + 1, name, diff))
 end
 
@@ -282,30 +364,32 @@ local function trackedInstance()
     return name, (diffName and diffName ~= "" and diffName or "Normal"), instID .. ":" .. diffID
 end
 
-local function checkZone()
+-- loggedIn = true etter innlogging eller /reload. Da var addonen borte, og
+-- tiden siden lastSeen trekkes fra. Ellers er det en vanlig lasteskjerm
+-- (inn/ut av instance, ghost-run), og den tiden teller som spilletid.
+local function checkZone(loggedIn)
     local name, diff, key = trackedInstance()
 
-    if sess then
-        local sgap = now() - (sess.lastSeen or 0)
+    if sess and loggedIn then
+        local sgap = max(now() - (sess.lastSeen or 0), 0)
         if sgap > DB.settings.sessionTimeout then
             -- Lenge siden sist (f.eks. logget inn neste dag): avslutt gammelt.
             if cur then finishRun(true) end
             finishSession(true)
-        elseif sgap > 15 then
-            -- Reload/relog: tiden du var logget ut teller ikke.
+        elseif sgap > 0 then
             sess.startTime = sess.startTime + sgap
             if sess.exitTime then sess.exitTime = sess.exitTime + sgap end
             sess.lastSeen = now()
         end
     end
 
-    local gap = cur and (now() - (cur.lastSeen or 0)) or 0
+    local gap = (cur and loggedIn) and max(now() - (cur.lastSeen or 0), 0) or 0
     local stale = cur and gap > DB.settings.resumeWindow
 
     if name then
         if cur and cur.key == key and not stale then
             -- Samme run fortsetter (reload, relog, ghost-run tilbake).
-            if gap > 15 then cur.startTime = cur.startTime + gap end
+            cur.startTime = cur.startTime + gap
             cur.lastSeen = now()
         else
             if cur then finishRun(stale) end
@@ -540,9 +624,14 @@ end
 ------------------------------------------------------------------------
 -- Slash-kommandoer
 ------------------------------------------------------------------------
+-- string.lower tar bare A-Z, så store æøå (UTF-8) gjøres om for hånd.
+local function lower(s)
+    return (s:lower():gsub("Æ", "æ"):gsub("Ø", "ø"):gsub("Å", "å"))
+end
+
 SLASH_GOLDFARMTRACKER1 = "/gft"
 SlashCmdList.GOLDFARMTRACKER = function(msg)
-    local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+    local cmd, arg = lower(msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     if cmd == "" then
         DB.settings.show = not DB.settings.show
         print(PREFIX .. "Vindu " .. (DB.settings.show and "på" or "av"))
@@ -614,7 +703,7 @@ ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:RegisterEvent("PLAYER_LOGOUT")
 
-ev:SetScript("OnEvent", function(_, event, arg1)
+ev:SetScript("OnEvent", function(_, event, arg1, ...)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
         GoldFarmTrackerDB = GoldFarmTrackerDB or {}
@@ -626,6 +715,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             if DB.settings[k] == nil then DB.settings[k] = v end
         end
         cur, sess = DB.current, DB.session
+        migrateTracked(cur)
+        migrateTracked(sess)
         createFrame()
         C_Timer.NewTicker(1, function()
             refresh(false)
@@ -640,7 +731,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if not DB then return end
 
     if event == "PLAYER_ENTERING_WORLD" then
-        checkZone()
+        local isLogin, isReload = arg1, ...
+        checkZone(isLogin or isReload)
     elseif event == "PLAYER_UNGHOST" then
         -- Gjenopplivet utenfor instancen (f.eks. spirit healer): runen er over.
         if cur and not IsInInstance() then finishRun(false) end

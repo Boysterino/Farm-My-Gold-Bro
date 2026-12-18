@@ -22,11 +22,11 @@ read_globals = {
     -- Frames / UI
     "CreateFrame", "UIParent", "BreakUpLargeNumbers",
     -- Units / instances / money
-    "GetMoney", "GetInstanceInfo", "IsInInstance", "UnitLevel", "UnitIsDeadOrGhost",
+    "GetMoney", "GetInstanceInfo", "IsInInstance", "UnitLevel", "UnitIsDeadOrGhost", "GetInventoryItemLink",
     -- Namespaced APIs
     "C_Container", "C_Item", "C_Timer",
     -- Constants
-    "NUM_BAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
+    "NUM_BAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED",
     -- Optional dependency
     "Auctionator",
 }
