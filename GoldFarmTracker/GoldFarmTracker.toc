@@ -1,9 +1,23 @@
 ## Interface: 16001
 ## Title: Gold Farm Tracker
-## Notes: Tracker gull per run og per økt for hver dungeon. Bruker Auctionator-priser hvis installert.
+## Notes: Tracks gold per run and per farm session, split per dungeon. Uses Auctionator prices if installed.
+## Notes-deDE: Verfolgt Gold pro Run und pro Farm-Sitzung, aufgeteilt nach Dungeon. Nutzt Auctionator-Preise, falls installiert.
 ## Author: Øystein
-## Version: 2.0
+## Version: 3.0
 ## OptionalDeps: Auctionator
 ## SavedVariables: GoldFarmTrackerDB
 
-GoldFarmTracker.lua
+Locales\enUS.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ruRU.lua
+Locales\ptBR.lua
+Locales\zhCN.lua
+Util.lua
+Pricing.lua
+Bags.lua
+Tracking.lua
+UI.lua
+Commands.lua
+Core.lua

@@ -11,7 +11,6 @@ globals = {
     "SLASH_GOLDFARMTRACKER1",
     "SlashCmdList",
     "UISpecialFrames",
-    "GoldFarmTracker_ShowHistory", -- fjernes ved refaktorering (blir ns.ShowHistory)
 }
 
 -- WoW API the addon reads.
@@ -20,7 +19,7 @@ read_globals = {
     "wipe", "date", "time", "strsplit", "strtrim", "tinsert", "tremove",
     "issecretvalue", "canaccessvalue",
     -- Frames / UI
-    "CreateFrame", "UIParent", "BreakUpLargeNumbers",
+    "CreateFrame", "UIParent", "BreakUpLargeNumbers", "GameTooltip", "GetLocale",
     -- Units / instances / money
     "GetMoney", "GetInstanceInfo", "IsInInstance", "UnitLevel", "UnitIsDeadOrGhost", "GetInventoryItemLink",
     -- Namespaced APIs
@@ -38,3 +37,6 @@ files["spec/**/*.lua"] = {
     allow_defined_top = true,
     ignore = { "111", "112", "113", "121", "122" },
 }
+
+-- Oversettelser har lange linjer med vilje.
+files["GoldFarmTracker/Locales/*.lua"] = { max_line_length = false }
