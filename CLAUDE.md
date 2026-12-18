@@ -36,6 +36,10 @@ og oppdater den når en beslutning tas.
   gjennom en lokaliseringstabell (`L["..."]`) med oversettelser for de store WoW-språkene (se DESIGN.md).
   Ny tekst legges alltid inn på engelsk først.
 - Logikk (tracking, prising, bag-telling) skal ikke kalle UI direkte, så den kan testes uten spillet.
+- Filoversikt og hvilken fil som eier hva står i DESIGN.md. Nye filer må inn i `.toc` i riktig rekkefølge
+  (Locales → Util → Pricing → Bags → Tracking → UI → Commands → Core); mocken laster filene fra `.toc`.
+- Nye UI-strenger: legg dem inn på engelsk, og legg til oversettelse i alle filer i `Locales/`
+  (samme `%s`/`%d`-rekkefølge og fargekoder som den engelske nøkkelen).
 - Ikke endre formatet på `GoldFarmTrackerDB` uten migrering – brukerens historikk må overleve.
 
 ## Testing
