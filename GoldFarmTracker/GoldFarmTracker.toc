@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Gold Farm Tracker
+## Notes: Tracker gull per run og per økt for hver dungeon. Bruker Auctionator-priser hvis installert.
+## Author: Øystein
+## Version: 2.0
+## OptionalDeps: Auctionator
+## SavedVariables: GoldFarmTrackerDB
+
+GoldFarmTracker.lua
