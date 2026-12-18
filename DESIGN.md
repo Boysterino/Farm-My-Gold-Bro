@@ -13,8 +13,9 @@ slik at du kan sammenligne dungeons og runs på WoW: Forever.
   slutter når du går ut levende.
   - Død og ghost-run ut og inn igjen fortsetter samme run.
   - Gjenopplivet ute (spirit healer, `PLAYER_UNGHOST` utenfor instance) avslutter runen.
-  - `/reload` og relog innen `resumeWindow` (10 min) fortsetter samme run; tiden du var borte
-    (gap > 15 sek) trekkes fra.
+  - `/reload` og relog innen `resumeWindow` (10 min) fortsetter samme run; tiden du var borte trekkes fra.
+    Det avgjøres av `PLAYER_ENTERING_WORLD`-argumentene `isInitialLogin`/`isReloadingUi`.
+  - Vanlige lasteskjermer (inn/ut av instance, ghost-run) teller som spilletid, uansett hvor lange de er.
   - Eldre enn `resumeWindow` → runen avsluttes ved `lastSeen` (stale).
   - Runs kortere enn `minDuration` (30 sek) lagres ikke.
 - **Økt:** sammenhengende tid i samme dungeon på tvers av runs, inkl. reset og løping inn/ut.
@@ -22,14 +23,23 @@ slik at du kan sammenligne dungeons og runs på WoW: Forever.
   - Avsluttes `sessionTimeout` (10 min) etter at du gikk ut uten ny run, og regnes som ferdig
     fra **tidspunktet du gikk ut** (snapshot av tid, gull og loot), så ventetiden ikke teller.
   - Økter uten fullførte runs eller kortere enn `minDuration` lagres ikke.
-- **Verdi** = Δgull (`GetMoney`) + Δloot-verdi i bagene.
-  - Bagene telles per `hyperlink` (+ `#b` hvis `isBound`), og verdien er Σ (antall nå − antall ved start) × pris.
-  - Salg til vendor/AH inne i instancen gir derfor ~0 netto (item ned, gull opp).
+- **Verdi** = Δgull (`GetMoney`) + Δloot-verdi i bagene og utstyret.
+  - Telles: alt i bag 0–`NUM_TOTAL_EQUIPPED_BAG_SLOTS`, selve bagene, og utstyrte slots 1–19.
+    Verdien er Σ (antall nå − antall ved start) × pris.
+  - Nøkkel = item-strengen fra linken med **linkLevel (felt 9) og specializationID (felt 10) tømt**,
+    så spec-bytte og level ikke endrer nøkkelen. Enchant, suffix og uniqueID beholdes.
+  - Salg til vendor/AH inne i instancen gir ~0 netto (item ned, gull opp).
+  - Å ta på seg en lootet BoE, eller bytte gear, gir 0 (itemet flytter bare mellom bag og utstyr).
+  - Bundet/ubundet huskes fra **første gang** nøkkelen ble sett i runen/økten (`bound[key]`).
+    En BoE du lootet og tar på deg beholder dermed AH-prisen. Utstyrte items regnes som bundet.
+- **Secret values:** er `GetMoney()` en secret value, skrives én advarsel og gull slutter å oppdateres
+  (ingen krasj).
 - **Pris per item:**
   - Soulbound: vendorpris.
   - Ellers, hvis Auctionator er lastet og `useAH`: `max(vendor, floor(AH × ahCut))`, `ahCut = 0.95`.
   - Uten Auctionator: vendorpris.
-  - Prisene caches per nøkkel og tømmes ved start av hver run (og ved `/gft ah`).
+  - Prisene caches per nøkkel + bundet-flagg og tømmes ved start av hver run (og ved `/gft ah`).
+  - Hyperlink til Auctionator: siste link vi så for nøkkelen, ellers `C_Item.GetItemInfo(itemString)`.
 - **UI:** live-vindu (drabart, posisjon lagres, høyreklikk åpner historikk) og historikkvindu med
   modusene dungeon / alle / økter. ESC lukker historikk.
 - **Kommandoer:** `/gft` (se README).
@@ -39,15 +49,18 @@ slik at du kan sammenligne dungeons og runs på WoW: Forever.
 GoldFarmTrackerDB = {
   runs     = { { key, name, diff, date, dur, gold, items }, ... },        -- ferdige runs
   sessions = { { key, name, diff, date, dur, gold, items, runs }, ... },  -- ferdige økter
-  current  = nil | { key, name, diff, startTime, startMoney, base, gold, items, lastSeen },
-  session  = nil | { key, name, diff, startTime, startMoney, base, gold, items, runs, lastSeen,
+  current  = nil | { key, name, diff, startTime, startMoney, base, bound, gold, items, lastSeen },
+  session  = nil | { key, name, diff, startTime, startMoney, base, bound, gold, items, runs, lastSeen,
                      exitTime?, exitGold?, exitItems? },
   settings = { minLevel, minDuration, resumeWindow, sessionTimeout, useAH, ahCut, show, onlyInRun, pos? },
   lastKey  = "<instanceID>:<difficultyID>" | nil,
 }
 ```
 - Alle beløp i kobber, alle tider i sekunder (`time()`).
-- `base` = bag-telling ved start: `{ [hyperlink .. ("#b" | "")] = antall }`.
+- `base` = telling ved start: `{ [itemKey] = antall }`, der itemKey er normalisert item-streng (se over).
+- `bound` = `{ [itemKey] = true/false }`, bundet-tilstand første gang nøkkelen ble sett.
+- **Migrering:** v2.0 lagret `base` med full hyperlink + `"#b"` og uten utstyr. Mangler `bound` ved
+  innlasting, gjøres nøklene om, og utstyret du har på deg da legges i `base` så det ikke telles som loot.
 - `gold`/`items` på `current`/`session` er løpende verdier, oppdateres av ticker (1 sek).
 
 ## Verifisert API (desember 2026)
@@ -60,11 +73,10 @@ GoldFarmTrackerDB = {
 | `ContainerItemInfo.hyperlink`, `.isBound`, `.itemID`, `.hasNoValue` | Dokumentert på warcraft.wiki.gg. |
 | Global `GetItemInfo` | Finnes ikke på Forever – bruk `C_Item.GetItemInfo` (sellPrice = retur 11). |
 
-## Kjente svakheter (ikke fikset ennå)
-- Bytter du spec midt i en run, endres item-linkene; nettoen blir ~0 bare hvis item-info er lastet for begge.
-- Utstyrer du et BoE-item du lootet, telles det som tap til AH-pris.
-- Lasteskjermer over 15 sek trekkes fra tiden som om du var logget ut.
-- `/gft Økt` med stor Ø gjenkjennes ikke (`string.lower` håndterer ikke æøå).
+## Kjente svakheter
+- Enchanter du gear midt i en run, endres nøkkelen (enchantID). Bundet gear gir likevel 0 netto, fordi begge
+  nøklene får vendorpris.
+- En run som pågikk da du oppdaterte fra v2.0, får utstyret slik det var ved innlasting som base.
 
 ## Mulige neste features (spør Øystein før de bygges)
 - Loot-logg per run: topp 5 mest verdifulle items.
@@ -80,5 +92,8 @@ GoldFarmTrackerDB = {
 - **2026-12-18** – Verktøy: luacheck + busted (Lua 5.1), CI på GitHub Actions, release-zip ved tag `v*`
   (tag må matche `## Version:` i `.toc`).
 - **2026-12-18** – Utvikling på Windows via junction fra repoet til AddOns-mappa (`scripts/install.ps1`).
+- **2026-12-18** – Fikset fire feil fra v2.0 (etter ønske fra Øystein): normaliserte item-nøkler (spec-bytte),
+  utstyr telles og bundet-tilstand huskes fra første gang (BoE som tas på), lasteskjermer trekkes ikke fra
+  (bare login/reload), `/gft` forstår store æøå. Lagt til secret value-vakt på `GetMoney`.
 - **Foreslått, venter på ja:** refaktorering til `Util`, `Pricing`, `Bags`, `Tracking`, `UI`, `Commands`, `Core`
   med delt `ns`; `GoldFarmTracker_ShowHistory` → `ns.ShowHistory`. SavedVariables-formatet beholdes.
